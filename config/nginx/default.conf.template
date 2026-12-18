@@ -84,3 +84,16 @@ server {
         uwsgi_pass $web_upstream;
     }
 }
+# --- Subdomeny Nextcloud/Collabora: etap 1 (tylko HTTP, ACME + przekierowanie) ---
+server {
+listen 80;
+server_name nextcloud.dkrzystolik.com office.dkrzystolik.com; 
+
+location /.well-known/acme-challenge/ { 
+
+root /var/www/certbot;
+}
+location / {
+return 301 https://$host$request_uri;
+}
+}
