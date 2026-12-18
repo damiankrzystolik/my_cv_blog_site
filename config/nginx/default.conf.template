@@ -77,8 +77,13 @@ server {
         uwsgi_pass $web_upstream;
     }
 }
-make
-server {
+# --- Subdomeny Nextcloud/Collabora ---
+  map $http_upgrade $connection_upgrade {
+      default upgrade;
+      ''      close;
+  }
+
+  server {
       listen 80;
       server_name nextcloud.dkrzystolik.com office.dkrzystolik.com;
 
@@ -88,5 +93,58 @@ server {
 
       location / {
           return 301 https://$host$request_uri;
+      }
+  }
+
+  server {
+      listen 443 ssl;
+      server_name nextcloud.dkrzystolik.com;
+
+      ssl_certificate /etc/letsencrypt/live/nextcloud.dkrzystolik.com/fullchain.pem;
+      ssl_certificate_key /etc/letsencrypt/live/nextcloud.dkrzystolik.com/privkey.pem;
+      ssl_protocols TLSv1.2 TLSv1.3;
+      ssl_ciphers HIGH:!aNULL:!MD5;
+
+      client_max_body_size 2G;
+      proxy_request_buffering off;
+
+      resolver 127.0.0.11 valid=10s ipv6=off;
+      set $nc_upstream nextcloud:80;
+
+      add_header Strict-Transport-Security "max-age=15552000; includeSubDomains" always;
+
+      location = /.well-known/carddav { return 301 $scheme://$host/remote.php/dav; }
+      location = /.well-known/caldav  { return 301 $scheme://$host/remote.php/dav; }
+
+      location / {
+          proxy_pass http://$nc_upstream;
+          proxy_set_header Host $host;
+          proxy_set_header X-Real-IP $remote_addr;
+          proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+          proxy_set_header X-Forwarded-Proto $scheme;
+          proxy_read_timeout 3600s;
+      }
+  }
+
+  server {
+      listen 443 ssl;
+      server_name office.dkrzystolik.com;
+
+      ssl_certificate /etc/letsencrypt/live/office.dkrzystolik.com/fullchain.pem;
+      ssl_certificate_key /etc/letsencrypt/live/office.dkrzystolik.com/privkey.pem;
+      ssl_protocols TLSv1.2 TLSv1.3;
+      ssl_ciphers HIGH:!aNULL:!MD5;
+
+      client_max_body_size 2G;
+
+      resolver 127.0.0.11 valid=10s ipv6=off;
+      set $office_upstream collabora:9980;
+
+      location / {
+          proxy_pass http://$office_upstream;
+          proxy_set_header Host $host;
+          proxy_set_header Upgrade $http_upgrade;
+          proxy_set_header Connection $connection_upgrade;
+          proxy_read_timeout 36000s;
       }
   }
