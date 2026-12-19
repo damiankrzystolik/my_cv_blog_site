@@ -43,7 +43,7 @@ x-nextcloud: &nextcloud
 services:
   nextcloud:
     <<: *nextcloud
-    mem_limit: 768m
+    mem_limit: 1g
     networks:
       - default
       - cloud_proxy
@@ -90,6 +90,7 @@ services:
     logging: *default-logging
     image: collabora/code:26.04.7.1.1
     restart: always
+    # Zmierzone: 4 arkusze po 30 tys. wierszy edytowane naraz to ok. 610 MB
     mem_limit: 1g
     environment:
       # Jedyny serwer, z którego wolno otwierać dokumenty

@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-19
+### Added
+- Powiadomienia e-mail o alertach (Alertmanager) przez konto `EMAIL_*` używane do komentarzy na blogu: mail na początku problemu, przypomnienie co 12 godzin i mail po naprawie. Odbiorca w `ALERT_EMAIL` (opcjonalne, domyślnie `EMAIL_HOST_USER`)
+- `make prod-test-alert` — wysyła próbny alert
+- Wyciszanie alertów na czas prac w `http://localhost:9093` (przez tunel SSH)
+
+### Changed
+- Limit pamięci Nextclouda 768 MB → 1 GB — na produkcji dochodził do poprzedniego
+- Alert `ContainerNearMemoryLimit` i panel „Wykorzystanie limitu pamięci” nie liczą cache plików, który system zwalnia sam. Wcześniej Nextcloud mógł wywoływać fałszywe alarmy
+
 ## [0.10.0] - 2026-12-19
 ### Added
 - Metryki serwera (RAM, CPU, dysk) i każdego kontenera, także Nextclouda i Collabory — `node-exporter` i `cAdvisor` w osobnej sieci `monitoring`, dostępnej tylko dla Prometheusa

@@ -8,7 +8,7 @@ rule_files:
 alerting:
   alertmanagers:
     - static_configs:
-        - targets: []  # dodaj adres Alertmanagera gdy potrzebne
+        - targets: ['alertmanager:9093']
 
 scrape_configs:
   - job_name: django

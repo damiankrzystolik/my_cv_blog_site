@@ -13,7 +13,7 @@ Osobista strona portfolio — CV na stronie tytułowej i blog pod `/blog/`. Zbud
 | Baza danych    | PostgreSQL 17 + psycopg 3                          |
 | Auth           | Custom User model + JWT (simplejwt)                |
 | Logging        | structlog → JSON                                   |
-| Monitoring     | django-prometheus, node-exporter, cAdvisor → Prometheus → Grafana |
+| Monitoring     | django-prometheus, node-exporter, cAdvisor → Prometheus → Grafana, Alertmanager (e-mail) |
 | Error tracking | Sentry SDK                                         |
 | Bezpieczeństwo | django-csp, bleach, python-magic                   |
 | Admin          | django-axes (brute-force), django-otp (2FA TOTP)   |
@@ -84,6 +84,8 @@ Osobista strona portfolio — CV na stronie tytułowej i blog pod `/blog/`. Zbud
 **Grafana** — wizualizacja metryk z Prometheusa. Dostępna na `localhost:3000` (przez SSH tunnel — nie wystawiona publicznie). Datasource i lokalizacja dashboardów skonfigurowane automatycznie przez provisioning (`config/grafana/provisioning/`). Dashboardy „Strona (Django)” i „Serwer i kontenery” są w repo i pojawiają się same.
 
 **node-exporter i cAdvisor** — metryki serwera (RAM, CPU, dysk) i poszczególnych kontenerów, także Nextclouda i Collabory. Działają w osobnej sieci `monitoring`, do której ma dostęp tylko Prometheus, bo cAdvisor potrzebuje gniazda Dockera.
+
+**Alertmanager** — wysyła alerty Prometheusa e-mailem przez konto `EMAIL_*` z `.env`. Grupuje powtarzające się alerty i pozwala je wyciszyć na czas prac. Konfiguracja w `docker-compose.prod.yml` (sekcja `configs`), bo Alertmanager nie czyta zmiennych środowiskowych.
 
 ### Error tracking
 
@@ -244,6 +246,7 @@ EMAIL_HOST_PASSWORD=
 EMAIL_USE_TLS=True
 DEFAULT_FROM_EMAIL=
 BLOG_COMMENT_NOTIFY_EMAILS=   # adresy oddzielone przecinkami
+ALERT_EMAIL=                  # alerty z monitoringu; puste = na EMAIL_HOST_USER
 
 # Nextcloud + Collabora (docker-compose.cloud.yml)
 NEXTCLOUD_DB_NAME=nextcloud
@@ -328,6 +331,7 @@ make prod-backup-cron-remove   # usuń backup z crontab
 make prod-shell                # manage.py shell
 make prod-check-alerts         # składnia konfiguracji Prometheusa i testy alertów
 make prod-prometheus-reload    # wczytaj zmiany z config/prometheus bez restartu
+make prod-test-alert           # wyślij próbny alert e-mailem
 make prod-down
 ```
 
@@ -474,7 +478,7 @@ Po `make prod-up` dostępne przez SSH tunnel:
 
 ```bash
 # Na swoim komputerze, w osobnym oknie. Nic nie wypisze — zostaw je otwarte, Ctrl+C kończy:
-ssh -N -L 9090:localhost:9090 -L 3000:localhost:3000 user@your-server.com
+ssh -N -L 9090:localhost:9090 -L 3000:localhost:3000 -L 9093:localhost:9093 user@your-server.com
 
 # W przeglądarce na swoim komputerze:
 # Prometheus UI  →  http://localhost:9090
@@ -523,11 +527,13 @@ Reguły w `config/prometheus/alerts.yml`, testy w `alerts.test.yml` (`make prod-
 | `LowMemory` | <10% dostępnej pamięci serwera przez 5 minut |
 | `DiskAlmostFull` | <15% wolnego miejsca przez 10 minut |
 | `HighCpu` | CPU >90% przez 15 minut |
-| `ContainerNearMemoryLimit` | kontener używa >90% swojego limitu przez 5 minut |
+| `ContainerNearMemoryLimit` | kontener używa >90% swojego limitu (bez cache plików) przez 5 minut |
 | `ContainerRestarting` | więcej niż 2 restarty kontenera w 15 minut |
 | `MonitoringDown` | brak metryk z node-exportera lub cAdvisora przez 5 minut |
 
-Alerty są widoczne w Prometheus UI (`/alerts`). Żeby dostawać powiadomienia (Slack, email, PagerDuty) — dodaj Alertmanager do `docker-compose.prod.yml` i uzupełnij `alertmanagers` w `config/prometheus/prometheus.yml`.
+Alerty wysyła e-mailem Alertmanager, przez konto `EMAIL_*` z `.env`, na adres `ALERT_EMAIL`: jeden mail na początku, przypomnienie co 12 godzin i mail po naprawie. Sprawdzenie: `make prod-test-alert`. Alert można wyciszyć na czas prac w `http://localhost:9093` (przez tunel, *Silence*).
+
+Całkowitej awarii serwera to nie zgłosi, bo Alertmanager działa na tym samym serwerze. Do tego potrzebny jest zewnętrzny monitoring adresu strony.
 
 ---
 
