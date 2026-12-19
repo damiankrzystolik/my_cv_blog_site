@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-19
+### Added
+- Nextcloud + Collabora — wgrywanie plików `.xlsx` i edycja w przeglądarce z przeliczaniem formuł na serwerze. Osobny stack w `docker-compose.cloud.yml` (Nextcloud, cron, Redis, Collabora) pod `cloud.<DOMAIN>` i `office.<DOMAIN>`; można go zatrzymać bez wpływu na stronę
+- `make cloud-db-init`, `cloud-pull`, `cloud-up`, `cloud-setup`, `cloud-down`, `cloud-logs`, `cloud-ps` — obsługa stacku. Baza Nextclouda to osobna baza i użytkownik w istniejącym Postgresie, bez dostępu do bazy strony
+- `make prod-ssl-expand DOMAIN=...` — dopisuje subdomeny `cloud.` i `office.` do istniejącego certyfikatu
+- Zmienne `NEXTCLOUD_*` w `.env.example` i sekcja „Nextcloud + Collabora” w README z kolejnością wdrożenia
+
+### Changed
+- nginx obsługuje subdomeny `cloud.` i `office.` (z websocketami dla edytora). Panel admina i metryki Collabory są zablokowane, a konwersja plików dostępna tylko z sieci Dockera
+- `docker-compose.prod.yml` tworzy sieci `cloud_proxy` i `cloud_db`. Pierwsze `make prod-up` po aktualizacji odtwarza kontenery bazy i nginx — krótka przerwa w działaniu strony
+- Prometheus ma limit pamięci 256 MB
+
 ## [0.8.4] - 2026-11-23
 ### Removed
 - Publiczny endpoint rejestracji `POST /api/users/` (`AllowAny`) — każdy mógł zakładać konta w bazie produkcyjnej. Usunięte widok i trasa; serializer, `UserService` i konfiguracja DRF zostają pod przyszłe API

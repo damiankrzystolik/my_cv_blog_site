@@ -22,6 +22,7 @@ Osobista strona portfolio — CV na stronie tytułowej i blog pod `/blog/`. Zbud
 | Serwer         | uWSGI + Nginx                                      |
 | SSL            | Let's Encrypt (certbot)                            |
 | Kontenery      | Docker / Docker Compose                            |
+| Pliki i arkusze | Nextcloud + Collabora (osobny stack)              |
 | Jakość kodu    | ruff, mypy, bandit, pip-audit, pre-commit          |
 | Testy          | pytest + factory-boy + coverage                    |
 
@@ -150,7 +151,10 @@ Osobista strona portfolio — CV na stronie tytułowej i blog pod `/blog/`. Zbud
 │   │   └── testing.py          # Postgres z env DB_*, fast hashers, locmem e-mail
 │   ├── nginx/
 │   │   ├── local.conf.template     # HTTP, proxy do runserver
-│   │   └── default.conf.template   # HTTPS + Let's Encrypt
+│   │   └── default.conf.template   # HTTPS + Let's Encrypt, subdomeny cloud. i office.
+│   ├── nextcloud/
+│   │   ├── db-init.sh          # baza i użytkownik Nextclouda w Postgresie strony
+│   │   └── setup.sh            # konfiguracja Nextclouda po instalacji
 │   ├── prometheus/
 │   │   ├── prometheus.yml      # scrape config (web:9100–9103)
 │   │   └── alerts.yml          # reguły alertów (500 errors, slow responses)
@@ -172,6 +176,7 @@ Osobista strona portfolio — CV na stronie tytułowej i blog pod `/blog/`. Zbud
 │   └── wait-for-it.sh
 ├── docker-compose.local.yml    # dev: db + web (runserver) + nginx
 ├── docker-compose.prod.yml     # prod: db + web (uWSGI) + nginx + certbot + prometheus + grafana
+├── docker-compose.cloud.yml    # Nextcloud + Collabora + Redis, osobny stack obok prod
 ├── docker-compose.test.yml     # pytest w kontenerze + Postgres test-db (tmpfs)
 ├── Dockerfile
 ├── Makefile
@@ -236,6 +241,13 @@ EMAIL_HOST_PASSWORD=
 EMAIL_USE_TLS=True
 DEFAULT_FROM_EMAIL=
 BLOG_COMMENT_NOTIFY_EMAILS=   # adresy oddzielone przecinkami
+
+# Nextcloud + Collabora (docker-compose.cloud.yml)
+NEXTCLOUD_DB_NAME=nextcloud
+NEXTCLOUD_DB_USER=nextcloud
+NEXTCLOUD_DB_PASSWORD=        # openssl rand -hex 24
+NEXTCLOUD_ADMIN_USER=
+NEXTCLOUD_ADMIN_PASSWORD=     # działa tylko przy pierwszej instalacji
 ```
 
 ---
@@ -305,6 +317,7 @@ make prod-logs                 # sprawdź logi
 make prod-deploy               # kolejne aktualizacje: build + up + migrate + collectstatic
 make prod-restart              # restart tylko kontenera web
 make prod-ssl-renew            # ręczne wymuszenie odnowienia certyfikatu
+make prod-ssl-expand DOMAIN=example.com  # certyfikat także dla cloud. i office. (patrz Nextcloud + Collabora)
 make prod-cron-remove          # usuń autoodnowienie z crontab
 make prod-backup               # zrzut bazy + archiwum mediów do ~/backups/my_cv_blog_site (rotacja 14 dni)
 make prod-backup-cron-install  # codzienny backup o 3:30 (cron)
@@ -392,6 +405,32 @@ Odtworzenie mediów:
 ```bash
 docker compose -f docker-compose.prod.yml exec -T web tar xzf - -C /app < ~/backups/my_cv_blog_site/media_<data>.tar.gz
 ```
+
+---
+
+## Nextcloud + Collabora
+
+Osobny stack (`docker-compose.cloud.yml`): pliki pod `cloud.<DOMAIN>`, edytor pod `office.<DOMAIN>`. Wejściem jest nginx strony, baza to osobna baza w tym samym Postgresie. Zatrzymanie chmury nie wpływa na stronę.
+
+Pierwsze uruchomienie (na serwerze, kolejność ma znaczenie):
+
+```bash
+# 1. DNS: rekordy A dla cloud. i office. na IP serwera
+# 2. .env: uzupełnij NEXTCLOUD_* (patrz .env.example)
+make prod-backup                         # kopia przed zmianami
+make prod-up                             # sieci + nowa konfiguracja nginx; krótka przerwa w działaniu strony
+make prod-ssl-expand DOMAIN=example.com  # certyfikat także dla subdomen
+make cloud-db-init                       # baza i użytkownik
+make cloud-pull
+make cloud-up                            # pierwsza instalacja trwa kilka minut
+make cloud-setup                         # język, cron, połączenie z Collaborą
+```
+
+Na co dzień: `make cloud-ps`, `make cloud-logs`, `make cloud-down` (dane zostają w wolumenie).
+
+`NEXTCLOUD_ADMIN_*` działają tylko przy pierwszej instalacji, późniejsza zmiana w `.env` nie zmienia hasła.
+
+`make prod-backup` **nie obejmuje** danych Nextclouda.
 
 ---
 
