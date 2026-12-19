@@ -22,6 +22,7 @@ Osobista strona portfolio — CV na stronie tytułowej i blog pod `/blog/`. Zbud
 | Serwer         | uWSGI + Nginx                                      |
 | SSL            | Let's Encrypt (certbot)                            |
 | Kontenery      | Docker / Docker Compose                            |
+| Pliki i arkusze | Nextcloud + Collabora (osobny stack)              |
 | Jakość kodu    | ruff, mypy, bandit, pip-audit, pre-commit          |
 | Testy          | pytest + factory-boy + coverage                    |
 
@@ -150,7 +151,10 @@ Osobista strona portfolio — CV na stronie tytułowej i blog pod `/blog/`. Zbud
 │   │   └── testing.py          # Postgres z env DB_*, fast hashers, locmem e-mail
 │   ├── nginx/
 │   │   ├── local.conf.template     # HTTP, proxy do runserver
-│   │   └── default.conf.template   # HTTPS + Let's Encrypt
+│   │   └── default.conf.template   # HTTPS + Let's Encrypt, subdomeny cloud. i office.
+│   ├── nextcloud/
+│   │   ├── db-init.sh          # baza i użytkownik Nextclouda w Postgresie strony
+│   │   └── setup.sh            # konfiguracja Nextclouda po instalacji
 │   ├── prometheus/
 │   │   ├── prometheus.yml      # scrape config (web:9100–9103)
 │   │   └── alerts.yml          # reguły alertów (500 errors, slow responses)
@@ -237,6 +241,13 @@ EMAIL_HOST_PASSWORD=
 EMAIL_USE_TLS=True
 DEFAULT_FROM_EMAIL=
 BLOG_COMMENT_NOTIFY_EMAILS=   # adresy oddzielone przecinkami
+
+# Nextcloud + Collabora (docker-compose.cloud.yml)
+NEXTCLOUD_DB_NAME=nextcloud
+NEXTCLOUD_DB_USER=nextcloud
+NEXTCLOUD_DB_PASSWORD=        # openssl rand -hex 24
+NEXTCLOUD_ADMIN_USER=
+NEXTCLOUD_ADMIN_PASSWORD=     # działa tylko przy pierwszej instalacji
 ```
 
 ---
@@ -306,6 +317,7 @@ make prod-logs                 # sprawdź logi
 make prod-deploy               # kolejne aktualizacje: build + up + migrate + collectstatic
 make prod-restart              # restart tylko kontenera web
 make prod-ssl-renew            # ręczne wymuszenie odnowienia certyfikatu
+make prod-ssl-expand DOMAIN=example.com  # certyfikat także dla cloud. i office. (patrz Nextcloud + Collabora)
 make prod-cron-remove          # usuń autoodnowienie z crontab
 make prod-backup               # zrzut bazy + archiwum mediów do ~/backups/my_cv_blog_site (rotacja 14 dni)
 make prod-backup-cron-install  # codzienny backup o 3:30 (cron)
