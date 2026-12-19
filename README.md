@@ -13,7 +13,7 @@ Osobista strona portfolio — CV na stronie tytułowej i blog pod `/blog/`. Zbud
 | Baza danych    | PostgreSQL 17 + psycopg 3                          |
 | Auth           | Custom User model + JWT (simplejwt)                |
 | Logging        | structlog → JSON                                   |
-| Monitoring     | django-prometheus, node-exporter, cAdvisor → Prometheus → Grafana |
+| Monitoring     | django-prometheus, node-exporter, cAdvisor → Prometheus → Grafana, Alertmanager (e-mail) |
 | Error tracking | Sentry SDK                                         |
 | Bezpieczeństwo | django-csp, bleach, python-magic                   |
 | Admin          | django-axes (brute-force), django-otp (2FA TOTP)   |
@@ -84,6 +84,8 @@ Osobista strona portfolio — CV na stronie tytułowej i blog pod `/blog/`. Zbud
 **Grafana** — wizualizacja metryk z Prometheusa. Dostępna na `localhost:3000` (przez SSH tunnel — nie wystawiona publicznie). Datasource i lokalizacja dashboardów skonfigurowane automatycznie przez provisioning (`config/grafana/provisioning/`). Dashboardy „Strona (Django)” i „Serwer i kontenery” są w repo i pojawiają się same.
 
 **node-exporter i cAdvisor** — metryki serwera (RAM, CPU, dysk) i poszczególnych kontenerów, także Nextclouda i Collabory. Działają w osobnej sieci `monitoring`, do której ma dostęp tylko Prometheus, bo cAdvisor potrzebuje gniazda Dockera.
+
+**Alertmanager** — wysyła alerty Prometheusa e-mailem przez konto `EMAIL_*` z `.env`. Grupuje powtarzające się alerty i pozwala je wyciszyć na czas prac. Konfiguracja w `docker-compose.prod.yml` (sekcja `configs`), bo Alertmanager nie czyta zmiennych środowiskowych.
 
 ### Error tracking
 
