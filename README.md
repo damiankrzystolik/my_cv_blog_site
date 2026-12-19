@@ -13,7 +13,7 @@ Osobista strona portfolio — CV na stronie tytułowej i blog pod `/blog/`. Zbud
 | Baza danych    | PostgreSQL 17 + psycopg 3                          |
 | Auth           | Custom User model + JWT (simplejwt)                |
 | Logging        | structlog → JSON                                   |
-| Monitoring     | django-prometheus → Prometheus → Grafana           |
+| Monitoring     | django-prometheus, node-exporter, cAdvisor → Prometheus → Grafana |
 | Error tracking | Sentry SDK                                         |
 | Bezpieczeństwo | django-csp, bleach, python-magic                   |
 | Admin          | django-axes (brute-force), django-otp (2FA TOTP)   |

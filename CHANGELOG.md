@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-19
+### Added
+- Metryki serwera (RAM, CPU, dysk) i każdego kontenera, także Nextclouda i Collabory — `node-exporter` i `cAdvisor` w osobnej sieci `monitoring`, dostępnej tylko dla Prometheusa
+- Dashboardy Grafany „Strona (Django)” i „Serwer i kontenery” w repo — pojawiają się same, bez importu
+- Alerty serwera i kontenerów: mało pamięci lub miejsca na dysku, wysokie CPU, kontener blisko limitu pamięci lub restartujący się w pętli, brak metryk z eksporterów
+- `make prod-check-alerts` — sprawdza konfigurację Prometheusa i testuje reguły alertów (`alerts.test.yml`); `make prod-prometheus-reload` — wczytuje zmiany bez restartu
+
+### Changed
+- `HighErrorRate` liczy udział odpowiedzi 5xx (>5% i więcej niż 2 błędy w 5 minut), a nie liczbę błędów na sekundę. `AppDown` włącza się dopiero, gdy przez 2 minuty nie odpowiada żaden worker — restart jednego jest normalny
+
+### Fixed
+- Żaden alert nie działał: `alerts.yml` nie był montowany do kontenera Prometheusa. Dodatkowo `SlowResponses` i `DatabaseQuerySlow` używały nazw metryk, które nie istnieją
+- README: tunel SSH do Grafany i Prometheusa uruchamia się na własnym komputerze, nie na serwerze; usunięte dashboardy wymagające eksporterów, których nie ma w stacku
+
 ## [0.9.0] - 2026-12-19
 ### Added
 - Nextcloud + Collabora — wgrywanie plików `.xlsx` i edycja w przeglądarce z przeliczaniem formuł na serwerze. Osobny stack w `docker-compose.cloud.yml` (Nextcloud, cron, Redis, Collabora) pod `cloud.<DOMAIN>` i `office.<DOMAIN>`; można go zatrzymać bez wpływu na stronę
