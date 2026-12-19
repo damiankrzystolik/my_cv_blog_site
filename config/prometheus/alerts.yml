@@ -1,40 +1,101 @@
+# Testy reguł: alerts.test.yml (`make prod-check-alerts`)
 groups:
   - name: django
     rules:
+      # Próg >2 błędów: przy małym ruchu pojedyncza pięćsetka to od razu kilka procent
       - alert: HighErrorRate
-        expr: rate(django_http_responses_total_by_status_total{status="500"}[5m]) > 0.05
+        expr: >
+          sum(rate(django_http_responses_total_by_status_total{status=~"5.."}[5m]))
+            / sum(rate(django_http_responses_total_by_status_total[5m])) > 0.05
+          and
+          sum(increase(django_http_responses_total_by_status_total{status=~"5.."}[5m])) > 2
         for: 2m
         labels:
           severity: critical
         annotations:
-          summary: "Wysoki wskaźnik błędów 500 ({{ $value | humanizePercentage }})"
+          summary: "Błędy 5xx to {{ $value | humanizePercentage }} odpowiedzi"
 
       - alert: SlowResponses
         expr: >
           histogram_quantile(0.95,
-            rate(django_http_responses_latency_seconds_bucket[5m])
+            sum by (le) (rate(django_http_requests_latency_including_middlewares_seconds_bucket[5m]))
           ) > 2
         for: 5m
         labels:
           severity: warning
         annotations:
-          summary: "p95 czasu odpowiedzi > 2s ({{ $value | humanizeDuration }})"
+          summary: "p95 czasu odpowiedzi: {{ $value | humanizeDuration }} (próg 2s)"
 
       - alert: DatabaseQuerySlow
         expr: >
           histogram_quantile(0.95,
-            rate(django_db_execute_latency_seconds_bucket[5m])
+            sum by (le) (rate(django_db_query_duration_seconds_bucket[5m]))
           ) > 0.5
         for: 5m
         labels:
           severity: warning
         annotations:
-          summary: "p95 czasu zapytań SQL > 500ms"
+          summary: "p95 czasu zapytań SQL: {{ $value | humanizeDuration }} (próg 500ms)"
 
+      # Dopiero gdy nie odpowiada żaden z 4 workerów; restart jednego jest normalny (max-requests)
       - alert: AppDown
-        expr: up{job="django"} == 0
-        for: 1m
+        expr: sum(up{job="django"}) == 0
+        for: 2m
         labels:
           severity: critical
         annotations:
-          summary: "Aplikacja Django nie odpowiada na scrape Prometheusa"
+          summary: "Django nie odpowiada na scrape Prometheusa"
+
+  - name: serwer
+    rules:
+      - alert: LowMemory
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Na serwerze zostało {{ $value | humanizePercentage }} dostępnej pamięci"
+
+      - alert: DiskAlmostFull
+        expr: node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"} < 0.15
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Na dysku serwera zostało {{ $value | humanizePercentage }} miejsca"
+
+      - alert: HighCpu
+        expr: 1 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m])) > 0.90
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "CPU serwera zajęte w {{ $value | humanizePercentage }} od 15 minut"
+
+  - name: kontenery
+    rules:
+      # Tylko kontenery z mem_limit; po przekroczeniu limitu system zabija proces w kontenerze
+      - alert: ContainerNearMemoryLimit
+        expr: >
+          container_memory_working_set_bytes{name!=""}
+            / (container_spec_memory_limit_bytes{name!=""} > 0) > 0.90
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.name }} używa {{ $value | humanizePercentage }} swojego limitu pamięci"
+
+      - alert: ContainerRestarting
+        expr: changes(container_start_time_seconds{name!=""}[15m]) > 2
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.name }} restartuje się w pętli"
+
+      - alert: MonitoringDown
+        expr: up{job=~"node|cadvisor"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Brak metryk z {{ $labels.job }} — alerty serwera i kontenerów nie działają"
