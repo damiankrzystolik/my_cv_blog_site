@@ -6,7 +6,9 @@
         prod-build prod-up prod-deploy prod-down prod-restart prod-logs \
         prod-migrate prod-collectstatic prod-createsuperuser prod-shell \
         prod-ssl-init prod-ssl-renew prod-cron-install prod-cron-remove \
-        prod-backup prod-backup-cron-install prod-backup-cron-remove
+        prod-backup prod-backup-cron-install prod-backup-cron-remove \
+        prod-ssl-expand cloud-db-init cloud-pull cloud-up cloud-setup \
+        cloud-down cloud-logs cloud-ps
 
 # Wymagania lokalne: python 3.12+, uv (pip install uv), make
 # Wymagania na serwerze: git, make, docker (z docker compose v2)
@@ -176,6 +178,16 @@ prod-ssl-renew:
 	docker compose -f docker-compose.prod.yml run --rm certbot renew --webroot --webroot-path=/var/www/certbot --quiet
 	docker compose -f docker-compose.prod.yml exec nginx nginx -s reload
 
+# Dopisuje cloud. i office. do istniejącego certyfikatu (ta sama ścieżka, nginx bez zmian).
+# Wymaga działającego nginx i rekordów DNS obu subdomen.
+prod-ssl-expand:
+	@test -n "$(DOMAIN)" || { echo "Użycie: make prod-ssl-expand DOMAIN=example.com"; exit 1; }
+	docker compose -f docker-compose.prod.yml run --rm certbot \
+		certonly --webroot --webroot-path=/var/www/certbot \
+		--cert-name $(DOMAIN) --expand --non-interactive \
+		-d $(DOMAIN) -d www.$(DOMAIN) -d cloud.$(DOMAIN) -d office.$(DOMAIN)
+	docker compose -f docker-compose.prod.yml exec nginx nginx -s reload
+
 prod-cron-install:
 	(crontab -l 2>/dev/null; echo "0 3,15 * * * cd $(PWD) && make prod-ssl-renew >> /var/log/certbot-renew.log 2>&1") | crontab -
 	@echo "Cron zainstalowany. Sprawdź: crontab -l"
@@ -211,3 +223,31 @@ prod-backup-cron-install:
 prod-backup-cron-remove:
 	crontab -l 2>/dev/null | grep -v "$(PWD).*prod-backup" | crontab -
 	@echo "Cron backupu usunięty."
+
+# ============================================================
+# Nextcloud + Collabora — osobny stack obok strony (README: „Nextcloud + Collabora”)
+# ============================================================
+
+# Zakłada bazę i użytkownika Nextclouda w Postgresie strony; można powtarzać
+cloud-db-init:
+	docker compose -f docker-compose.cloud.yml run --rm db-init
+
+cloud-pull:
+	docker compose -f docker-compose.cloud.yml pull
+
+# --wait: kończy się dopiero, gdy kontenery są healthy (pierwsza instalacja trwa kilka minut)
+cloud-up:
+	docker compose -f docker-compose.cloud.yml up -d --wait
+
+# Język, cron, zbędne aplikacje, połączenie z Collaborą; można powtarzać
+cloud-setup:
+	docker compose -f docker-compose.cloud.yml exec -T -u www-data nextcloud sh /setup.sh
+
+cloud-down:
+	docker compose -f docker-compose.cloud.yml down
+
+cloud-logs:
+	docker compose -f docker-compose.cloud.yml logs -f
+
+cloud-ps:
+	docker compose -f docker-compose.cloud.yml ps

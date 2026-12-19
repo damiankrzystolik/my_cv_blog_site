@@ -172,6 +172,7 @@ Osobista strona portfolio — CV na stronie tytułowej i blog pod `/blog/`. Zbud
 │   └── wait-for-it.sh
 ├── docker-compose.local.yml    # dev: db + web (runserver) + nginx
 ├── docker-compose.prod.yml     # prod: db + web (uWSGI) + nginx + certbot + prometheus + grafana
+├── docker-compose.cloud.yml    # Nextcloud + Collabora + Redis, osobny stack obok prod
 ├── docker-compose.test.yml     # pytest w kontenerze + Postgres test-db (tmpfs)
 ├── Dockerfile
 ├── Makefile
@@ -392,6 +393,32 @@ Odtworzenie mediów:
 ```bash
 docker compose -f docker-compose.prod.yml exec -T web tar xzf - -C /app < ~/backups/my_cv_blog_site/media_<data>.tar.gz
 ```
+
+---
+
+## Nextcloud + Collabora
+
+Osobny stack (`docker-compose.cloud.yml`): pliki pod `cloud.<DOMAIN>`, edytor pod `office.<DOMAIN>`. Wejściem jest nginx strony, baza to osobna baza w tym samym Postgresie. Zatrzymanie chmury nie wpływa na stronę.
+
+Pierwsze uruchomienie (na serwerze, kolejność ma znaczenie):
+
+```bash
+# 1. DNS: rekordy A dla cloud. i office. na IP serwera
+# 2. .env: uzupełnij NEXTCLOUD_* (patrz .env.example)
+make prod-backup                         # kopia przed zmianami
+make prod-up                             # sieci + nowa konfiguracja nginx; krótka przerwa w działaniu strony
+make prod-ssl-expand DOMAIN=example.com  # certyfikat także dla subdomen
+make cloud-db-init                       # baza i użytkownik
+make cloud-pull
+make cloud-up                            # pierwsza instalacja trwa kilka minut
+make cloud-setup                         # język, cron, połączenie z Collaborą
+```
+
+Na co dzień: `make cloud-ps`, `make cloud-logs`, `make cloud-down` (dane zostają w wolumenie).
+
+`NEXTCLOUD_ADMIN_*` działają tylko przy pierwszej instalacji, późniejsza zmiana w `.env` nie zmienia hasła.
+
+`make prod-backup` **nie obejmuje** danych Nextclouda.
 
 ---
 

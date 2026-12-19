@@ -1,0 +1,145 @@
+# Nextcloud + Collabora (edycja arkuszy w przeglądarce). Osobny projekt compose obok strony:
+# można go zatrzymać albo usunąć bez dotykania docker-compose.prod.yml.
+# Sieci cloud_proxy i cloud_db tworzy docker-compose.prod.yml — najpierw `make prod-up`.
+# Bez `name` projekt nazywałby się jak katalog i mieszałby się z kontenerami strony.
+name: my_cv_cloud
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+# Wspólne dla nextcloud i cron: oba muszą mieć ten sam obraz, dane i konfigurację
+x-nextcloud: &nextcloud
+  logging: *default-logging
+  # Aktualizacja: najwyżej o jedną wersję główną naraz (35 → 36), przeskok nie jest wspierany
+  image: nextcloud:35.0.4-apache
+  restart: always
+  volumes:
+    - nextcloud_data:/var/www/html
+    - ./config/nextcloud/setup.sh:/setup.sh:ro
+  environment:
+    - POSTGRES_HOST=db
+    - POSTGRES_DB=${NEXTCLOUD_DB_NAME:-nextcloud}
+    - POSTGRES_USER=${NEXTCLOUD_DB_USER:-nextcloud}
+    - POSTGRES_PASSWORD=${NEXTCLOUD_DB_PASSWORD:?NEXTCLOUD_DB_PASSWORD is not set in .env}
+    - REDIS_HOST=redis
+    # Konto admina podane z góry = instalacja bez kreatora WWW, który mógłby dokończyć ktoś obcy
+    - NEXTCLOUD_ADMIN_USER=${NEXTCLOUD_ADMIN_USER:?NEXTCLOUD_ADMIN_USER is not set in .env}
+    - NEXTCLOUD_ADMIN_PASSWORD=${NEXTCLOUD_ADMIN_PASSWORD:?NEXTCLOUD_ADMIN_PASSWORD is not set in .env}
+    - NEXTCLOUD_TRUSTED_DOMAINS=cloud.${DOMAIN:?DOMAIN is not set in .env}
+    - OVERWRITEPROTOCOL=https
+    - OVERWRITEHOST=cloud.${DOMAIN}
+    - OVERWRITECLIURL=https://cloud.${DOMAIN}
+    # Prawdziwy adres klienta z X-Forwarded-For, ale tylko od nginx (podsieć cloud_proxy).
+    # Bez tego blokada po nieudanych logowaniach objęłaby wszystkich naraz.
+    - APACHE_DISABLE_REWRITE_IP=1
+    - TRUSTED_PROXIES=172.30.50.0/24
+    - CLOUD_URL=https://cloud.${DOMAIN}
+    - OFFICE_URL=https://office.${DOMAIN}
+    - WOPI_ALLOWLIST=172.30.50.0/24
+
+services:
+  nextcloud:
+    <<: *nextcloud
+    mem_limit: 768m
+    networks:
+      - default
+      - cloud_proxy
+      - cloud_db
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "-H", "Host: cloud.${DOMAIN}", "http://localhost/status.php"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 5m
+
+  # Zadania w tle (czyszczenie, kosz, wersje plików) co 5 minut
+  cron:
+    <<: *nextcloud
+    entrypoint: /cron.sh
+    mem_limit: 512m
+    networks:
+      - default
+      - cloud_proxy
+      - cloud_db
+    depends_on:
+      nextcloud:
+        condition: service_healthy
+
+  # Cache, sesje i blokady plików. Tylko w sieci `default` tego projektu.
+  # Bez zapisu na dysk: po restarcie trzeba się najwyżej zalogować ponownie.
+  redis:
+    logging: *default-logging
+    image: redis:7.4.12-alpine
+    restart: always
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "volatile-lru"]
+    mem_limit: 96m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Obraz nie ma powłoki (`exec ... sh` nie zadziała); healthcheck jest wbudowany w obraz
+  collabora:
+    logging: *default-logging
+    image: collabora/code:26.04.7.1.1
+    restart: always
+    mem_limit: 1g
+    environment:
+      # Jedyny serwer, z którego wolno otwierać dokumenty
+      - aliasgroup1=https://cloud.${DOMAIN}:443
+      - server_name=office.${DOMAIN}
+      # Domyślna lista nie zawiera polskiego; mniej słowników = mniej pamięci
+      - dictionaries=pl_PL en_US
+      - DONT_GEN_SSL_CERT=true
+      # ssl.*                  TLS kończy się na nginx
+      # logging.level          domyślny poziom (trace) zalewa logi
+      # admin_console          panel wyłączony, nie jest potrzebny
+      # home_mode              bez ekranu powitalnego, limit 10 dokumentów i 20 połączeń
+      # mount_jail_tree=false  montowanie wymagałoby CAP_SYS_ADMIN; linkowanie plików jest wolniejsze, ale bezpieczniejsze
+      # reszta                 oszczędność pamięci: 1 proces w gotowości, nieużywany dokument zamykany po 15 min
+      - >-
+        extra_params=--o:ssl.enable=false
+        --o:ssl.termination=true
+        --o:logging.level=warning
+        --o:admin_console.enable=false
+        --o:home_mode.enable=true
+        --o:mount_jail_tree=false
+        --o:num_prespawn_children=1
+        --o:per_document.max_concurrency=2
+        --o:per_document.idle_timeout_secs=900
+    networks:
+      - cloud_proxy
+
+  # Jednorazowo: `make cloud-db-init`. Zakłada bazę i użytkownika w Postgresie strony.
+  db-init:
+    image: postgres:17.4-alpine
+    profiles: ["init"]
+    command: ["sh", "/db-init.sh"]
+    volumes:
+      - ./config/nextcloud/db-init.sh:/db-init.sh:ro
+    environment:
+      - PGHOST=db
+      - PGUSER=${DB_USER}
+      - PGPASSWORD=${DB_PASSWORD}
+      - PGDATABASE=${DB_NAME}
+      - NC_DB=${NEXTCLOUD_DB_NAME:-nextcloud}
+      - NC_USER=${NEXTCLOUD_DB_USER:-nextcloud}
+      - NC_PASSWORD=${NEXTCLOUD_DB_PASSWORD}
+    networks:
+      - cloud_db
+
+networks:
+  cloud_proxy:
+    external: true
+  cloud_db:
+    external: true
+
+volumes:
+  nextcloud_data:

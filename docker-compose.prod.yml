@@ -21,6 +21,9 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    networks:
+      - default
+      - cloud_db
 
   web:
     logging: *default-logging
@@ -83,6 +86,14 @@ services:
     ports:
       - "80:80"
       - "443:443"
+    networks:
+      default:
+      cloud_proxy:
+        # Nextcloud i Collabora łączą się ze sobą po publicznych adresach. Aliasy kierują je
+        # prosto do nginx w sieci Dockera, bez wychodzenia na publiczne IP serwera.
+        aliases:
+          - cloud.${DOMAIN}
+          - office.${DOMAIN}
     depends_on:
       web:
         condition: service_healthy
@@ -98,6 +109,7 @@ services:
     logging: *default-logging
     image: prom/prometheus:v2.52.0
     restart: always
+    mem_limit: 256m
     volumes:
       - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
@@ -126,6 +138,19 @@ services:
       - "127.0.0.1:3000:3000"
     depends_on:
       - prometheus
+
+# Używane też przez docker-compose.cloud.yml. Tworzone tutaj, żeby strona nie zależała od Nextclouda.
+networks:
+  cloud_proxy:
+    name: cloud_proxy
+    ipam:
+      config:
+        # Stała podsieć: Nextcloud ufa nagłówkom proxy tylko z tych adresów
+        - subnet: 172.30.50.0/24
+  # Osobna sieć do bazy, żeby Collabora nie miała dostępu do Postgresa
+  cloud_db:
+    name: cloud_db
+    internal: true
 
 volumes:
   postgres_data:
