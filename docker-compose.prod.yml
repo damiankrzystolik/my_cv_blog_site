@@ -111,7 +111,8 @@ services:
     restart: always
     mem_limit: 256m
     volumes:
-      - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      # Cały katalog: sam prometheus.yml zostawiał alerts.yml poza kontenerem i żaden alert nie działał
+      - ./config/prometheus:/etc/prometheus:ro
       - prometheus_data:/prometheus
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
@@ -120,8 +121,55 @@ services:
       - '--web.enable-lifecycle'
     ports:
       - "127.0.0.1:9090:9090"
+    networks:
+      - default
+      - monitoring
     depends_on:
       - web
+
+  # Metryki serwera. Bez portów na hoście, dostępne tylko dla Prometheusa
+  node-exporter:
+    logging: *default-logging
+    image: prom/node-exporter:v1.13.1
+    restart: always
+    mem_limit: 64m
+    pid: host
+    command:
+      - '--path.rootfs=/host'
+      # Tylko to, czego używają dashboardy i alerty
+      - '--collector.disable-defaults'
+      - '--collector.cpu'
+      - '--collector.filesystem'
+      - '--collector.filesystem.mount-points-include=^/$$'
+      - '--collector.loadavg'
+      - '--collector.meminfo'
+      - '--collector.time'
+    volumes:
+      - /:/host:ro,rslave
+    networks:
+      - monitoring
+
+  # Metryki kontenerów. Gniazda Dockera są potrzebne do nazw kontenerów, a dają szerokie
+  # uprawnienia — dlatego osobna sieć, do której web i nginx nie mają dostępu
+  cadvisor:
+    logging: *default-logging
+    image: ghcr.io/google/cadvisor:0.61.1
+    restart: always
+    mem_limit: 128m
+    command:
+      - '--docker_only=true'
+      - '--store_container_labels=false'
+      - '--housekeeping_interval=30s'
+      - '--enable_metrics=cpu,memory'
+    volumes:
+      # Gniazda Dockera i containerd: od Dockera 29 obrazy trzyma containerd i bez niego
+      # cAdvisor działa, ale nie widzi żadnego kontenera
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      # Potrzebne na serwerach z dawnym magazynem obrazów (overlay2)
+      - /var/lib/docker:/var/lib/docker:ro
+    networks:
+      - monitoring
 
   grafana:
     logging: *default-logging
@@ -150,6 +198,8 @@ networks:
   # Osobna sieć do bazy, żeby Collabora nie miała dostępu do Postgresa
   cloud_db:
     name: cloud_db
+    internal: true
+  monitoring:
     internal: true
 
 volumes:

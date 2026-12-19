@@ -81,7 +81,9 @@ Osobista strona portfolio — CV na stronie tytułowej i blog pod `/blog/`. Zbud
 
 **Prometheus** — baza danych szeregów czasowych wyspecjalizowana w metrykach. Co 15s robi GET na `web:9100`–`9103/metrics` i zapisuje dane. Posiada własny język zapytań (PromQL) i silnik alertów. Dane trzymane 30 dni (konfigurowalne).
 
-**Grafana** — wizualizacja metryk z Prometheusa. Dostępna na `localhost:3000` (przez SSH tunnel — nie wystawiona publicznie). Datasource i lokalizacja dashboardów skonfigurowane automatycznie przez provisioning (`config/grafana/provisioning/`). Import gotowych dashboardów: [Django](https://grafana.com/grafana/dashboards/17658), [PostgreSQL](https://grafana.com/grafana/dashboards/9628).
+**Grafana** — wizualizacja metryk z Prometheusa. Dostępna na `localhost:3000` (przez SSH tunnel — nie wystawiona publicznie). Datasource i lokalizacja dashboardów skonfigurowane automatycznie przez provisioning (`config/grafana/provisioning/`). Dashboardy „Strona (Django)” i „Serwer i kontenery” są w repo i pojawiają się same.
+
+**node-exporter i cAdvisor** — metryki serwera (RAM, CPU, dysk) i poszczególnych kontenerów, także Nextclouda i Collabory. Działają w osobnej sieci `monitoring`, do której ma dostęp tylko Prometheus, bo cAdvisor potrzebuje gniazda Dockera.
 
 ### Error tracking
 
@@ -157,11 +159,12 @@ Osobista strona portfolio — CV na stronie tytułowej i blog pod `/blog/`. Zbud
 │   │   └── setup.sh            # konfiguracja Nextclouda po instalacji
 │   ├── prometheus/
 │   │   ├── prometheus.yml      # scrape config (web:9100–9103)
-│   │   └── alerts.yml          # reguły alertów (500 errors, slow responses)
+│   │   ├── alerts.yml          # reguły alertów: Django, serwer, kontenery
+│   │   └── alerts.test.yml     # testy reguł (make prod-check-alerts)
 │   ├── grafana/
 │   │   └── provisioning/
 │   │       ├── datasources/    # auto-konfiguracja Prometheusa jako datasource
-│   │       └── dashboards/     # lokalizacja plików .json z dashboardami
+│   │       └── dashboards/     # dashboardy: django.json, serwer.json
 │   ├── uwsgi/
 │   │   └── uwsgi.ini
 │   ├── urls.py
@@ -175,7 +178,7 @@ Osobista strona portfolio — CV na stronie tytułowej i blog pod `/blog/`. Zbud
 ├── scripts/
 │   └── wait-for-it.sh
 ├── docker-compose.local.yml    # dev: db + web (runserver) + nginx
-├── docker-compose.prod.yml     # prod: db + web (uWSGI) + nginx + certbot + prometheus + grafana
+├── docker-compose.prod.yml     # prod: db + web (uWSGI) + nginx + certbot + monitoring
 ├── docker-compose.cloud.yml    # Nextcloud + Collabora + Redis, osobny stack obok prod
 ├── docker-compose.test.yml     # pytest w kontenerze + Postgres test-db (tmpfs)
 ├── Dockerfile
@@ -323,6 +326,8 @@ make prod-backup               # zrzut bazy + archiwum mediów do ~/backups/my_c
 make prod-backup-cron-install  # codzienny backup o 3:30 (cron)
 make prod-backup-cron-remove   # usuń backup z crontab
 make prod-shell                # manage.py shell
+make prod-check-alerts         # składnia konfiguracji Prometheusa i testy alertów
+make prod-prometheus-reload    # wczytaj zmiany z config/prometheus bez restartu
 make prod-down
 ```
 
@@ -468,10 +473,10 @@ Zablokowany przez axes (5 błędnych logowań): poczekaj godzinę albo `manage.p
 Po `make prod-up` dostępne przez SSH tunnel:
 
 ```bash
-# Na serwerze:
-ssh -L 9090:localhost:9090 -L 3000:localhost:3000 user@your-server.com
+# Na swoim komputerze, w osobnym oknie. Nic nie wypisze — zostaw je otwarte, Ctrl+C kończy:
+ssh -N -L 9090:localhost:9090 -L 3000:localhost:3000 user@your-server.com
 
-# Lokalnie:
+# W przeglądarce na swoim komputerze:
 # Prometheus UI  →  http://localhost:9090
 # Grafana        →  http://localhost:3000   (admin / $GRAFANA_ADMIN_PASSWORD)
 ```
@@ -488,32 +493,39 @@ Django nie serwuje `/metrics` na produkcji (tylko przy `DEBUG`), a `/health/` ng
 internet ──► nginx:443 ──► web:8000 (uWSGI)
                                │ :9100–9103/metrics (tylko sieć Docker)
                                ▼
-                          prometheus:9090 ──scrape co 15s
+                          prometheus:9090 ◄── node-exporter, cadvisor (sieć `monitoring`)
                                │
                                ▼
                           grafana:3000 ──── dashboardy
 ```
 
-### Gotowe dashboardy
+### Dashboardy
 
-Importuj przez Grafana UI (Dashboards → Import → wpisz ID):
+Wczytują się z `config/grafana/provisioning/dashboards/`, nie trzeba ich importować:
 
-| Dashboard | ID |
+| Dashboard | Co pokazuje |
 |---|---|
-| Django (requests, errors, latency) | `17658` |
-| PostgreSQL | `9628` |
-| Node Exporter (CPU/RAM serwera) | `1860` |
+| Strona (Django) | odpowiedzi wg statusu, czas odpowiedzi i SQL, popularne widoki, wyjątki |
+| Serwer i kontenery | RAM, CPU, dysk, aktywne alerty, pamięć i CPU każdego kontenera |
+
+Zmiany zrobione w Grafanie nie zapisują się do repo — wyeksportuj JSON i podmień plik.
 
 ### Alerty
 
-Reguły w `config/prometheus/alerts.yml`:
+Reguły w `config/prometheus/alerts.yml`, testy w `alerts.test.yml` (`make prod-check-alerts`):
 
 | Alert | Warunek |
 |---|---|
-| `HighErrorRate` | >5% odpowiedzi 500 przez 2 minuty |
-| `SlowResponses` | p95 latency >2s przez 5 minut |
+| `HighErrorRate` | >5% odpowiedzi 5xx i więcej niż 2 błędy w 5 minut, przez 2 minuty |
+| `SlowResponses` | p95 czasu odpowiedzi >2s przez 5 minut |
 | `DatabaseQuerySlow` | p95 czasu SQL >500ms przez 5 minut |
-| `AppDown` | Django nie odpowiada na scrape |
+| `AppDown` | żaden worker Django nie odpowiada przez 2 minuty |
+| `LowMemory` | <10% dostępnej pamięci serwera przez 5 minut |
+| `DiskAlmostFull` | <15% wolnego miejsca przez 10 minut |
+| `HighCpu` | CPU >90% przez 15 minut |
+| `ContainerNearMemoryLimit` | kontener używa >90% swojego limitu przez 5 minut |
+| `ContainerRestarting` | więcej niż 2 restarty kontenera w 15 minut |
+| `MonitoringDown` | brak metryk z node-exportera lub cAdvisora przez 5 minut |
 
 Alerty są widoczne w Prometheus UI (`/alerts`). Żeby dostawać powiadomienia (Slack, email, PagerDuty) — dodaj Alertmanager do `docker-compose.prod.yml` i uzupełnij `alertmanagers` w `config/prometheus/prometheus.yml`.
 

@@ -8,7 +8,7 @@
         prod-ssl-init prod-ssl-renew prod-cron-install prod-cron-remove \
         prod-backup prod-backup-cron-install prod-backup-cron-remove \
         prod-ssl-expand cloud-db-init cloud-pull cloud-up cloud-setup \
-        cloud-down cloud-logs cloud-ps
+        cloud-down cloud-logs cloud-ps prod-check-alerts prod-prometheus-reload
 
 # Wymagania lokalne: python 3.12+, uv (pip install uv), make
 # Wymagania na serwerze: git, make, docker (z docker compose v2)
@@ -166,6 +166,15 @@ prod-createsuperuser:
 
 prod-shell:
 	docker compose -f docker-compose.prod.yml exec web python manage.py shell
+
+# Składnia prometheus.yml i testy reguł alertów; nie wymaga działającego stacku
+prod-check-alerts:
+	docker compose -f docker-compose.prod.yml run --rm --no-deps --entrypoint promtool prometheus check config /etc/prometheus/prometheus.yml
+	docker compose -f docker-compose.prod.yml run --rm --no-deps --entrypoint promtool prometheus test rules /etc/prometheus/alerts.test.yml
+
+# Po zmianie plików w config/prometheus — bez restartu
+prod-prometheus-reload:
+	docker compose -f docker-compose.prod.yml kill -s HUP prometheus
 
 # Pierwszy certyfikat: certbot sam nasłuchuje na porcie 80, więc nginx nie może jeszcze działać
 prod-ssl-init:
