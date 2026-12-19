@@ -74,10 +74,11 @@ groups:
 
   - name: kontenery
     rules:
+      # Bez cache plików: system zwalnia go sam, a Nextcloud potrafi nim wypełnić cały limit.
       # Tylko kontenery z mem_limit; po przekroczeniu limitu system zabija proces w kontenerze
       - alert: ContainerNearMemoryLimit
         expr: >
-          container_memory_working_set_bytes{name!=""}
+          (container_memory_working_set_bytes{name!=""} - container_memory_total_active_file_bytes{name!=""})
             / (container_spec_memory_limit_bytes{name!=""} > 0) > 0.90
         for: 5m
         labels:

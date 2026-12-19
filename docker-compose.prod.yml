@@ -119,6 +119,8 @@ services:
       - '--storage.tsdb.path=/prometheus'
       - '--storage.tsdb.retention.time=30d'
       - '--web.enable-lifecycle'
+      # Linki w mailach; działają przy otwartym tunelu SSH
+      - '--web.external-url=http://localhost:9090'
     ports:
       - "127.0.0.1:9090:9090"
     networks:
@@ -126,6 +128,28 @@ services:
       - monitoring
     depends_on:
       - web
+
+  # Wysyła alerty Prometheusa e-mailem, przez to samo konto co powiadomienia o komentarzach
+  alertmanager:
+    logging: *default-logging
+    image: prom/alertmanager:v0.35.1
+    restart: always
+    mem_limit: 64m
+    command:
+      - '--config.file=/etc/alertmanager/alertmanager.yml'
+      - '--storage.path=/alertmanager'
+      - '--web.external-url=http://localhost:9093'
+      # Jedna instancja, bez klastra
+      - '--cluster.listen-address='
+    configs:
+      - source: alertmanager
+        target: /etc/alertmanager/alertmanager.yml
+    secrets:
+      - email_password
+    volumes:
+      - alertmanager_data:/alertmanager
+    ports:
+      - "127.0.0.1:9093:9093"
 
   # Metryki serwera. Bez portów na hoście, dostępne tylko dla Prometheusa
   node-exporter:
@@ -202,7 +226,46 @@ networks:
   monitoring:
     internal: true
 
+# W tym pliku, bo Alertmanager nie czyta zmiennych środowiskowych — wartości z .env podstawia compose
+configs:
+  alertmanager:
+    content: |
+      global:
+        smtp_smarthost: '${EMAIL_HOST:-localhost}:${EMAIL_PORT:-587}'
+        smtp_from: '${EMAIL_HOST_USER:-alerty@localhost}'
+        smtp_auth_username: '${EMAIL_HOST_USER:-}'
+        smtp_auth_password_file: /run/secrets/email_password
+        smtp_require_tls: true
+      route:
+        receiver: email
+        group_by: [alertname]
+        # Jeden mail na problem, przypomnienie co 12 godzin, póki trwa
+        group_wait: 30s
+        group_interval: 5m
+        repeat_interval: 12h
+      receivers:
+        - name: email
+          email_configs:
+            - to: '${ALERT_EMAIL:-${EMAIL_HOST_USER:-root@localhost}}'
+              send_resolved: true
+              headers:
+                Subject: '[${DOMAIN}] {{ if eq .Status "firing" }}ALERT{{ else }}Naprawione{{ end }}: {{ .CommonLabels.alertname }}'
+              html: ''
+              text: |
+                {{ range .Alerts -}}
+                {{ if eq .Status "firing" }}TRWA{{ else }}ZAKOŃCZONY{{ end }}: {{ .Annotations.summary }}
+                Od: {{ .StartsAt.Format "2006-01-02 15:04 MST" }}{{ if eq .Status "resolved" }}, do: {{ .EndsAt.Format "15:04 MST" }}{{ end }}
+                Ważność: {{ .Labels.severity }}
+
+                {{ end -}}
+                Szczegóły: Grafana, dashboard „Serwer i kontenery” (tunel SSH, patrz README).
+
+secrets:
+  email_password:
+    environment: EMAIL_HOST_PASSWORD
+
 volumes:
+  alertmanager_data:
   postgres_data:
   static_volume:
   media_volume:
