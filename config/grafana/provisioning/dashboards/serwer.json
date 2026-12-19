@@ -520,11 +520,11 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "container_memory_working_set_bytes{name!=\"\"} / (container_spec_memory_limit_bytes{name!=\"\"} > 0)",
+          "expr": "(container_memory_working_set_bytes{name!=\"\"} - container_memory_total_active_file_bytes{name!=\"\"}) / (container_spec_memory_limit_bytes{name!=\"\"} > 0)",
           "legendFormat": "{{name}}"
         }
       ],
-      "description": "Tylko kontenery z limitem. Alert powyżej 90%",
+      "description": "Tylko kontenery z limitem, bez cache plików, który system zwalnia sam. Alert powyżej 90%",
       "options": {
         "legend": {
           "displayMode": "table",

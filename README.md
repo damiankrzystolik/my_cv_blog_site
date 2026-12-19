@@ -244,6 +244,7 @@ EMAIL_HOST_PASSWORD=
 EMAIL_USE_TLS=True
 DEFAULT_FROM_EMAIL=
 BLOG_COMMENT_NOTIFY_EMAILS=   # adresy oddzielone przecinkami
+ALERT_EMAIL=                  # alerty z monitoringu; puste = na EMAIL_HOST_USER
 
 # Nextcloud + Collabora (docker-compose.cloud.yml)
 NEXTCLOUD_DB_NAME=nextcloud
@@ -328,6 +329,7 @@ make prod-backup-cron-remove   # usuń backup z crontab
 make prod-shell                # manage.py shell
 make prod-check-alerts         # składnia konfiguracji Prometheusa i testy alertów
 make prod-prometheus-reload    # wczytaj zmiany z config/prometheus bez restartu
+make prod-test-alert           # wyślij próbny alert e-mailem
 make prod-down
 ```
 
@@ -474,7 +476,7 @@ Po `make prod-up` dostępne przez SSH tunnel:
 
 ```bash
 # Na swoim komputerze, w osobnym oknie. Nic nie wypisze — zostaw je otwarte, Ctrl+C kończy:
-ssh -N -L 9090:localhost:9090 -L 3000:localhost:3000 user@your-server.com
+ssh -N -L 9090:localhost:9090 -L 3000:localhost:3000 -L 9093:localhost:9093 user@your-server.com
 
 # W przeglądarce na swoim komputerze:
 # Prometheus UI  →  http://localhost:9090
@@ -523,11 +525,13 @@ Reguły w `config/prometheus/alerts.yml`, testy w `alerts.test.yml` (`make prod-
 | `LowMemory` | <10% dostępnej pamięci serwera przez 5 minut |
 | `DiskAlmostFull` | <15% wolnego miejsca przez 10 minut |
 | `HighCpu` | CPU >90% przez 15 minut |
-| `ContainerNearMemoryLimit` | kontener używa >90% swojego limitu przez 5 minut |
+| `ContainerNearMemoryLimit` | kontener używa >90% swojego limitu (bez cache plików) przez 5 minut |
 | `ContainerRestarting` | więcej niż 2 restarty kontenera w 15 minut |
 | `MonitoringDown` | brak metryk z node-exportera lub cAdvisora przez 5 minut |
 
-Alerty są widoczne w Prometheus UI (`/alerts`). Żeby dostawać powiadomienia (Slack, email, PagerDuty) — dodaj Alertmanager do `docker-compose.prod.yml` i uzupełnij `alertmanagers` w `config/prometheus/prometheus.yml`.
+Alerty wysyła e-mailem Alertmanager, przez konto `EMAIL_*` z `.env`, na adres `ALERT_EMAIL`: jeden mail na początku, przypomnienie co 12 godzin i mail po naprawie. Sprawdzenie: `make prod-test-alert`. Alert można wyciszyć na czas prac w `http://localhost:9093` (przez tunel, *Silence*).
+
+Całkowitej awarii serwera to nie zgłosi, bo Alertmanager działa na tym samym serwerze. Do tego potrzebny jest zewnętrzny monitoring adresu strony.
 
 ---
 

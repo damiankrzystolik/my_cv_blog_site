@@ -8,7 +8,8 @@
         prod-ssl-init prod-ssl-renew prod-cron-install prod-cron-remove \
         prod-backup prod-backup-cron-install prod-backup-cron-remove \
         prod-ssl-expand cloud-db-init cloud-pull cloud-up cloud-setup \
-        cloud-down cloud-logs cloud-ps prod-check-alerts prod-prometheus-reload
+        cloud-down cloud-logs cloud-ps prod-check-alerts prod-prometheus-reload \
+        prod-test-alert
 
 # Wymagania lokalne: python 3.12+, uv (pip install uv), make
 # Wymagania na serwerze: git, make, docker (z docker compose v2)
@@ -175,6 +176,12 @@ prod-check-alerts:
 # Po zmianie plików w config/prometheus — bez restartu
 prod-prometheus-reload:
 	docker compose -f docker-compose.prod.yml kill -s HUP prometheus
+
+# Wysyła próbny alert. Mail po ok. 30 s, a po 5 minutach drugi: „Naprawione”
+prod-test-alert:
+	docker compose -f docker-compose.prod.yml exec alertmanager amtool alert add TestAlert severity=test \
+		--annotation='summary="Próbny alert - powiadomienia działają"' --alertmanager.url=http://localhost:9093
+	@echo "Wysłano. Brak maila po minucie? docker compose -f docker-compose.prod.yml logs alertmanager"
 
 # Pierwszy certyfikat: certbot sam nasłuchuje na porcie 80, więc nginx nie może jeszcze działać
 prod-ssl-init:
